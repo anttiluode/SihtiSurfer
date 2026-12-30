@@ -36,7 +36,8 @@ with torch.no_grad():
     bank = list(dict.fromkeys(bank))
     W = (m.lm_head.weight[bank] * m.model.norm.weight).cpu().double().numpy()
 X = torch.stack(states).double().numpy()
-np.savez("../../work/states.npz", X=X, W=W)
+if len(sys.argv) > 2:
+    np.savez(sys.argv[2], X=X, W=W)
 d = dict(
     tokens=[t.decode([i]) for i in ids],
     words=[t.decode([i]) for i in bank],
