@@ -1,0 +1,40 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sihti Attention</title>
+<style>
+body{background:#0b1520;color:#e3eff4;max-width:980px;margin:4vh auto;padding:0 16px;font:16px/1.5 system-ui}h1{font:48px Georgia;margin:10px 0}small,b{color:#69e3c9}p{color:#adc1cf}select,button{padding:9px;border:0;border-radius:4px;background:#223447;color:inherit;font:inherit;max-width:100%;margin:3px;cursor:pointer}button.active{background:#69e3c9;color:#081324}section{border-top:1px solid #394858;padding:14px 0}strong{font:32px Georgia;color:#ffbf78}svg{width:100%}input{width:100%;accent-color:#69e3c9}td,th{text-align:center;padding:6px;font-size:14px}td{cursor:pointer}table{width:100%;border-spacing:3px}td:hover,.sel{outline:2px solid #ffbf78}#summary{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}#summary div{display:grid}a{color:#69e3c9}
+</style>
+<small>SIHTI SURFER &nbsp; / &nbsp; QWEN3 · 1.7B</small>
+<h1>Where did the cue go?</h1>
+<p>Change one token, <b>weight</b> or <b>brightness</b>. After block 5, remove a signal. Follow the difference through the remaining blocks.</p>
+<select id=examples></select>
+<section><div id=controls></div><p id=explain></p>Return the saved difference after <select id=return></select></section>
+<div id=summary></div>
+<p><b>Selected run</b> &nbsp; · &nbsp; Grey dashed line shows clean Qwen. Move the slider to inspect each block.</p>
+<select id=metric><option>Sense contrast · logits</option><option>Distance between final token states</option><option>Alignment with clean difference · cosine</option></select>
+<svg viewBox="0 0 760 205" id=plot></svg><input id=depth type=range min=5 max=27 value=19>
+<p id=detail></p>
+<section><b>Final score by return block</b><p>Click a cell. A pair counts only if heavy beats dark for weight and dark beats heavy for brightness. Swap uses the other prompt’s saved difference at block 19.</p><div style="overflow:auto"><table id=map></table></div></section>
+<p>Contrast is the heavy minus dark logit margin for weight minus the same margin for brightness. A positive contrast alone does not guarantee both preferences. Intermediate scores use the final normalization and output weights. Alignment is undefined for identical states.</p>
+<p>12 templates × two prefix variants. The prompt ends before the answer. Matching replaces selected states with their paired mean. Filtering uses trailing averages over the current and preceding positions, repeating the first position at the left edge. These bands overlap. Returning a block 5 difference later adds it unchanged, without adjusting scale.</p>
+<script>
+const D=PAYLOAD,$=id=>document.getElementById(id),keys=['last','cue','suffix','all','fast','middle','slow'],names=['Last token','Cue only','After cue','Every token','Fast','Middle','Slow'],descs=['Match only the final token. All earlier positions remain available.','Match the cue itself. Later tokens keep their contextual states.','Match every position after the cue. Only the cue can distinguish the prompts.','Match every position. No context difference remains.','Remove the current state minus its two-token average.','Remove the two-token average minus the eight-token average.','Remove the eight-token average.'],returns=[null,5,10,15,19,23,27,'swap19'],labels=['Never',5,10,15,19,23,27,'Swap']
+let k=0,r=0
+function options(id,values){values.forEach(v=>$(id).add(new Option(v)))}
+options('examples',['All 24 pairs','Even final index','Odd final index',...D.rows.map((v,i)=>(i+1)+' · '+v.prompt.replace('{}','[cue]'))])
+options('return',labels)
+keys.forEach((v,i)=>{let b=document.createElement('button');b.textContent=names[i];b.onclick=()=>choose(i,r);$('controls').append(b)})
+function choose(i,j){k=i;r=j;$('return').selectedIndex=r;draw()}
+function draw(){
+let e=$('examples').selectedIndex,h=+$('depth').value,m=$('metric').selectedIndex,rows=D.rows.filter((v,i)=>!e||(e<3?(v.n-1)%2===e-1:i===e-3)),idx=(i,j)=>D.arms.findIndex(a=>a[0]===keys[i]&&a[1]===returns[j]),id=idx(k,r),score=a=>rows.filter(v=>{let [x,y]=v.trace[a][22];return x>0&&y<0}).length,mean=(a,t,f)=>rows.reduce((s,v)=>s+f(v.trace[a][t]),0)/rows.length,seq=a=>Array.from({length:23},(_,t)=>mean(a,t,z=>m?z[m+1]:z[0]-z[1])),A=seq(id),B=seq(0),val=x=>x.toFixed(3)
+Array.from($('controls').children).forEach((b,i)=>b.className=i===k?'active':'')
+$('explain').textContent=descs[k]
+let missing=m===2&&mean(id,h-5,z=>z[2])===0
+$('summary').innerHTML=[['Final pairs',score(id)+' / '+rows.length],['Clean pairs',score(0)+' / '+rows.length],['Block '+h,missing?'—':val(A[h-5])],['Clean · '+h,val(B[h-5])]].map(([n,v])=>'<div>'+n+'<strong>'+v+'</strong></div>').join('')
+let lo=Math.min(0,...A,...B),hi=Math.max(.01,...A,...B),x=i=>66+i*30,y=v=>164-140*(v-lo)/(hi-lo),line=(a,c,d)=>'<polyline fill="none" stroke="'+c+'" stroke-width="3" stroke-dasharray="'+d+'" points="'+a.map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'
+$('plot').innerHTML='<path stroke="#476077" d="M66 '+y(0)+'H726 M'+x(h-5)+' 10V170"/>'+line(B,'#92a7ba','6 5')+line(A,'#69e3c9','none')+[5,10,15,19,23,27].map(j=>'<text fill="white" x="'+x(j-5)+'" y="194">'+j+'</text>').join('')+[lo,hi].map(v=>'<text fill="#adc1cf" x="0" y="'+y(v)+'">'+v.toFixed(2)+'</text>').join('')
+$('detail').textContent='Block '+h+' · Heavy minus dark for weight '+val(mean(id,h-5,z=>z[0]))+' / brightness '+val(mean(id,h-5,z=>z[1]))+(m===2?' · Undefined cosine plotted at zero.':'')
+$('map').innerHTML='<tr><th>Remove</th>'+labels.map(v=>'<th>'+v+'</th>').join('')+'</tr>'+keys.map((v,i)=>'<tr><th>'+names[i]+'</th>'+returns.map((_,j)=>{let n=score(idx(i,j));return '<td onclick="choose('+i+','+j+')" class="'+(i===k&&j===r?'sel':'')+'" style="background:rgba(39,180,158,'+(.08+.62*n/rows.length)+')">'+n+'</td>'}).join('')+'</tr>').join('')
+}
+$('return').onchange=()=>choose(k,$('return').selectedIndex)
+for(let id of ['depth','metric','examples'])$(id).oninput=draw
+draw()
+</script>
